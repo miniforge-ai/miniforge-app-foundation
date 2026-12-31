@@ -17,7 +17,7 @@
 
 //! Five-route axum data plane that every miniforge-ai app exposes
 //! verbatim: `/v1/snapshots/latest`, `/v1/snapshots/latest/metadata`,
-//! `/v1/snapshots/:snapshot_id`, `/v1/app-config`, and
+//! `/v1/snapshots/{snapshot_id}`, `/v1/app-config`, and
 //! `/v1/license/validate`.
 //!
 //! The product-specific bits — how to load a snapshot, what the
@@ -103,27 +103,20 @@ pub trait DataPlaneProvider: Send + Sync + 'static {
     }
 }
 
-//------------------------------------------------------------------------------ Layer 1
-// Router builder
+// Error responses
 
-/// Build the standard five-route axum router around `provider`.
-pub fn build_router<P: DataPlaneProvider>(provider: P) -> Router {
-    Router::new()
-        .route("/v1/snapshots/latest", get(handle_latest_snapshot::<P>))
-        .route(
-            "/v1/snapshots/latest/metadata",
-            get(handle_latest_snapshot_metadata::<P>),
-        )
-        .route(
-            "/v1/snapshots/:snapshot_id",
-            get(handle_snapshot_by_id::<P>),
-        )
-        .route("/v1/app-config", get(handle_app_config::<P>))
-        .route("/v1/license/validate", post(handle_validate_license::<P>))
-        .with_state(Arc::new(provider))
+fn internal_error(message: String) -> axum::response::Response {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({
+            "status":  strings::ENVELOPE_STATUS_ERROR,
+            "message": message,
+        })),
+    )
+        .into_response()
 }
 
-//------------------------------------------------------------------------------ Layer 2
+//------------------------------------------------------------------------------ Layer 1
 // Handlers
 
 async fn handle_latest_snapshot<P: DataPlaneProvider>(
@@ -174,13 +167,22 @@ async fn handle_validate_license<P: DataPlaneProvider>(
     Json(provider.validate_license().await)
 }
 
-fn internal_error(message: String) -> axum::response::Response {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({
-            "status":  strings::ENVELOPE_STATUS_ERROR,
-            "message": message,
-        })),
-    )
-        .into_response()
+//------------------------------------------------------------------------------ Layer 2
+// Router builder
+
+/// Build the standard five-route axum router around `provider`.
+pub fn build_router<P: DataPlaneProvider>(provider: P) -> Router {
+    Router::new()
+        .route("/v1/snapshots/latest", get(handle_latest_snapshot::<P>))
+        .route(
+            "/v1/snapshots/latest/metadata",
+            get(handle_latest_snapshot_metadata::<P>),
+        )
+        .route(
+            "/v1/snapshots/{snapshot_id}",
+            get(handle_snapshot_by_id::<P>),
+        )
+        .route("/v1/app-config", get(handle_app_config::<P>))
+        .route("/v1/license/validate", post(handle_validate_license::<P>))
+        .with_state(Arc::new(provider))
 }

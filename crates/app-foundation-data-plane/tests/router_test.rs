@@ -137,6 +137,22 @@ async fn latest_snapshot_metadata_uses_default_summary() {
 }
 
 #[tokio::test]
+async fn snapshot_route_decodes_the_id_once() -> Result<(), Box<dyn std::error::Error>> {
+    let mut provider = fake_provider();
+    let snapshot = json!({"snapshot_id": "id with %20"});
+    provider.snapshots.insert(0, snapshot.clone());
+    let request = Request::builder()
+        .uri("/v1/snapshots/id%20with%20%2520")
+        .body(Body::empty())?;
+
+    let response = build_router(provider).oneshot(request).await?;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(body_json(response).await, snapshot);
+    Ok(())
+}
+
+#[tokio::test]
 async fn snapshot_by_id_returns_match_or_404() {
     let app = build_router(fake_provider());
 
@@ -151,6 +167,7 @@ async fn snapshot_by_id_returns_match_or_404() {
         .await
         .unwrap();
     assert_eq!(hit.status(), StatusCode::OK);
+    assert_eq!(body_json(hit).await["snapshot_id"], "snap-001");
 
     let miss = app
         .oneshot(
@@ -167,6 +184,7 @@ async fn snapshot_by_id_returns_match_or_404() {
         body.get("status").and_then(Value::as_str),
         Some("not_found")
     );
+    assert_eq!(body["message"], "Snapshot not-real was not found.");
 }
 
 #[tokio::test]
